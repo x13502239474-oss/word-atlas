@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Atlas, WordRef } from "../atlas/types";
-import { answer, applySpellSetting, buildSession, distractors, dueIds, nextNew, sanitizeSession, todayPlan } from "./session";
+import { answer, applyDictationMode, applySpellSetting, buildSession, distractors, dueIds, jumpToWordInSession, nextNew, sanitizeSession, todayPlan } from "./session";
 import { Rating, type CardState, type Grade } from "./srs";
 import { defaultSettings, emptyProgress, REVLOG_MAX, store, type ActiveSession, type Progress } from "./store";
 
@@ -317,5 +317,57 @@ test("answer records first-attempt grades into revlog, skips retries, and caps a
   assert.equal(capped[0].id, "old1", "oldest entry evicted when cap exceeded");
   assert.equal(capped[REVLOG_MAX - 1].id, c.id);
   assert.equal(capped[REVLOG_MAX - 1].g, Rating.Easy);
+});
+
+test("vocabLevel filters nextNew and todayPlan without daily cap", () => {
+  const jr = { ...w("cat", "n. 猫"), cefr: 0 };
+  const sr = { ...w("forest", "n. 森林"), cefr: 2 };
+  const c4 = { ...w("policy", "n. 政策"), cefr: 3 };
+  const c6 = { ...w("paradigm", "n. 范式"), cefr: 4 };
+  const atlas = atlasOf([jr, sr, c4, c6]);
+  const p = emptyProgress("test-lv");
+
+  assert.deepEqual(nextNew(atlas, p, { ...defaultSettings, vocabLevel: "junior" }, 10), [jr.id]);
+  assert.deepEqual(nextNew(atlas, p, { ...defaultSettings, vocabLevel: "senior" }, 10), [sr.id]);
+  assert.deepEqual(nextNew(atlas, p, { ...defaultSettings, vocabLevel: "cet4" }, 10), [c4.id]);
+  assert.deepEqual(nextNew(atlas, p, { ...defaultSettings, vocabLevel: "cet6" }, 10), [c6.id]);
+  assert.deepEqual(nextNew(atlas, p, { ...defaultSettings, vocabLevel: "ielts" }, 10), [jr.id, sr.id, c4.id, c6.id]);
+});
+
+test("applyDictationMode and jumpToWordInSession update active Learn session live", () => {
+  const a = w("alpha", "n. 阿尔法");
+  const b = w("bravo", "n. 布拉沃");
+  const c = w("charlie", "n. 查理");
+  const d = w("delta", "n. 德尔塔");
+  const atlas = atlasOf([a, b, c, d]);
+  const p: Progress = {
+    ...emptyProgress("test-jump"),
+    session: {
+      id: "sj1",
+      started: 1000,
+      index: 0,
+      graded: {},
+      newIds: [a.id, b.id],
+      reviewIds: [],
+      steps: [
+        { id: a.id, kind: "intro" },
+        { id: b.id, kind: "meaning", options: [b.id, a.id, c.id, d.id] },
+      ],
+    },
+  };
+
+  const dictOn = applyDictationMode(atlas, p, { ...defaultSettings, dictationMode: true });
+  assert.equal(dictOn.session?.steps[0].kind, "intro");
+  assert.equal(dictOn.session?.steps[1].kind, "spell");
+
+  const jumped = jumpToWordInSession(atlas, dictOn, { ...defaultSettings, dictationMode: false }, c.id);
+  assert.equal(jumped.session?.index, 0);
+  assert.equal(jumped.session?.steps[0].id, c.id);
+  assert.equal(jumped.session?.steps[0].kind, "intro");
+  assert.equal(jumped.session?.steps.length, 3);
+
+  const jumpedSpell = jumpToWordInSession(atlas, dictOn, { ...defaultSettings, dictationMode: true }, d.id);
+  assert.equal(jumpedSpell.session?.steps[0].id, d.id);
+  assert.equal(jumpedSpell.session?.steps[0].kind, "spell");
 });
 

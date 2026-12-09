@@ -1,8 +1,9 @@
 import { Download, FileSpreadsheet, RotateCcw, Upload } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef } from "react";
 import { useAtlas } from "../atlas/context";
+import { VOCAB_LEVELS } from "../atlas/levels";
 import { exportAnkiCsv } from "../store/anki";
-import { applySpellSetting } from "../store/session";
+import { applyDictationMode, applySpellSetting } from "../store/session";
 import { isMastered } from "../store/srs";
 import { clearKnown, dayKey, exportBackup, importBackup, resetProgress, store, useStore, type Settings } from "../store/store";
 import { Heatmap } from "../ui/Heatmap";
@@ -17,10 +18,6 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
   const settings = useStore((s) => s.settings);
   const saveError = useStore((s) => s.saveError);
   const file = useRef<HTMLInputElement>(null);
-  const [customDaily, setCustomDaily] = useState(() => String(settings.dailyNew));
-  useEffect(() => {
-    setCustomDaily(String(settings.dailyNew));
-  }, [settings.dailyNew]);
 
   const stats = useMemo(() => {
     const cards = Object.values(progress.cards);
@@ -129,49 +126,11 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
 
         <section className="panel settings">
           <h3 className="eyebrow">学习设置</h3>
-          <Field label="每日新词" hint="复习不设上限，算法只安排快要遗忘的词。">
-            <div className="daily-new-control">
-              <div className="segmented">
-                {[5, 10, 15, 20, 30, 50].map((n) => (
-                  <button key={n} className={settings.dailyNew === n ? "is-on" : ""} onClick={() => set({ dailyNew: n })}>
-                    {n}
-                  </button>
-                ))}
-              </div>
-              <label className="daily-new-custom">
-                <span>自定义</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={100}
-                  inputMode="numeric"
-                  aria-label="自定义每日新词数"
-                  value={customDaily}
-                  onChange={(e) => {
-                    const raw = e.target.value;
-                    setCustomDaily(raw);
-                    const n = parseInt(raw, 10);
-                    if (Number.isFinite(n) && n >= 1 && n <= 100) set({ dailyNew: n });
-                  }}
-                  onBlur={() => {
-                    const n = parseInt(customDaily, 10);
-                    if (!Number.isFinite(n)) {
-                      setCustomDaily(String(settings.dailyNew));
-                    } else {
-                      const clamped = Math.max(1, Math.min(100, Math.round(n)));
-                      set({ dailyNew: clamped });
-                      setCustomDaily(String(clamped));
-                    }
-                  }}
-                />
-              </label>
-            </div>
-          </Field>
-          <Field label="从哪个难度开始" hint="跳过已经熟悉的低级别词。">
+          <Field label="当前词库等级" hint="可随时在首页切换初中、高中、四级、六级或雅思全库。">
             <div className="segmented">
-              {atlas.cefr.map((l, i) => (
-                <button key={l} className={settings.startLevel === i ? "is-on" : ""} onClick={() => set({ startLevel: i })}>
-                  {l}
+              {VOCAB_LEVELS.map((lv) => (
+                <button key={lv.id} className={settings.vocabLevel === lv.id ? "is-on" : ""} onClick={() => set({ vocabLevel: lv.id })}>
+                  {lv.short}
                 </button>
               ))}
             </div>
@@ -183,16 +142,6 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
                   {Math.round(n * 100)}%
                 </button>
               ))}
-            </div>
-          </Field>
-          <Field label="发音">
-            <div className="segmented">
-              <button className={settings.accent === "uk" ? "is-on" : ""} onClick={() => set({ accent: "uk" })}>
-                英式
-              </button>
-              <button className={settings.accent === "us" ? "is-on" : ""} onClick={() => set({ accent: "us" })}>
-                美式
-              </button>
             </div>
           </Field>
           <Field label="外观">
@@ -210,9 +159,18 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
               ))}
             </div>
           </Field>
-          <Toggle label="自动播放发音" on={settings.autoplay} set={(v) => set({ autoplay: v })} />
+          <Toggle label="自动播放美式发音" on={settings.autoplay} set={(v) => set({ autoplay: v })} />
           <Toggle label="界面音效" on={settings.sfx} set={(v) => set({ sfx: v })} />
           <Toggle label="开屏动画（每天一次）" on={settings.splash} set={(v) => set({ splash: v })} />
+          <Toggle
+            label="学习页默认开启默写模式"
+            on={settings.dictationMode}
+            set={(v) => {
+              set({ dictationMode: v });
+              const nextSettings = { ...store.get().settings, dictationMode: v };
+              store.progress((p) => applyDictationMode(atlas, p, nextSettings));
+            }}
+          />
           <Toggle
             label="复习时加入拼写题"
             on={settings.spell}

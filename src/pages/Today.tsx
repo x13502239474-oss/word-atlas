@@ -1,6 +1,7 @@
-import { ArrowRight, Flame, Keyboard, RotateCcw, Sparkles } from "lucide-react";
+import { ArrowRight, BookOpen, Flame, Keyboard, RotateCcw } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { prefetch, useAtlas, useEntry } from "../atlas/context";
+import { getVocabLevel, matchesVocabLevel, VOCAB_LEVELS, type VocabLevelId } from "../atlas/levels";
 import { go, openWord } from "../lib/router";
 import { cue } from "../lib/sound";
 import { hashSeed } from "../lib/text";
@@ -12,7 +13,6 @@ import { Illustration } from "../ui/Illustration";
 import { Ring } from "../ui/Ring";
 
 const Galaxy = lazy(() => import("../galaxy/Galaxy").then((m) => ({ default: m.Galaxy })));
-const PlacementModal = lazy(() => import("../ui/PlacementModal").then((m) => ({ default: m.PlacementModal })));
 
 const BRAND = `${import.meta.env.BASE_URL}brand`;
 
@@ -52,32 +52,62 @@ export function Today({ paused = false }: { paused?: boolean }) {
       document.removeEventListener("visibilitychange", onVis);
     };
   }, []);
+
+  const currentLevel = getVocabLevel(settings.vocabLevel);
   const plan = useMemo(() => todayPlan(atlas, progress, settings, tick), [atlas, progress, settings, tick]);
-  // Warm the first cards of today's journey so the session opens instantly.
+
   const firstIds = [...plan.due.slice(0, 4), ...plan.fresh.slice(0, 6)].join(",");
   useEffect(() => {
     const ids = firstIds.split(",").filter(Boolean);
     const t = window.setTimeout(() => void prefetch(atlas, ids), 800);
     return () => window.clearTimeout(t);
   }, [atlas, firstIds]);
+
   const now = new Date(tick);
-  const today = progress.days[dayKey(now)];
   const streak = streakOf(progress.days);
   const active = progress.session && !progress.session.finished ? progress.session : null;
-  const total = plan.due.length + plan.fresh.length;
-  const goal = settings.dailyNew + Math.min(plan.due.length, 60);
-  const doneToday = today?.r ?? 0;
-  const [placementOpen, setPlacementOpen] = useState(false);
-  const mistakeIds = useMemo(() => progress.mistakes.filter((id) => atlas.byId.has(id)), [atlas, progress.mistakes]);
+  const knownSet = useMemo(() => new Set(progress.known ?? []), [progress.known]);
 
-  const start = (opts?: { reviewOnly?: boolean; newOnly?: boolean; extra?: number }) => {
-    if (!active) {
-      const s = buildSession(
-        atlas,
-        progress,
-        opts?.extra ? { ...settings, dailyNew: (today?.n ?? 0) + opts.extra } : settings,
-        { reviewOnly: opts?.reviewOnly, newOnly: opts?.newOnly },
-      );
+  const levelStats = useMemo(() => {
+    const byId = new Map<VocabLevelId, { total: number; seen: number; mastered: number; unseen: number }>();
+    for (const lv of VOCAB_LEVELS) {
+      byId.set(lv.id, { total: 0, seen: 0, mastered: 0, unseen: 0 });
+    }
+    for (const w of atlas.words) {
+      const c = progress.cards[w.id];
+      const known = knownSet.has(w.id);
+      const isSeen = Boolean(c || known);
+      const isDone = Boolean(known || isMastered(c));
+      for (const lv of VOCAB_LEVELS) {
+        if (lv.id === "ielts" || lv.cefrIndices.includes(w.cefr)) {
+          const st = byId.get(lv.id)!;
+          st.total += 1;
+          if (isSeen) st.seen += 1;
+          else st.unseen += 1;
+          if (isDone) st.mastered += 1;
+        }
+      }
+    }
+    return byId;
+  }, [atlas, progress.cards, knownSet]);
+
+  const activeStat = levelStats.get(currentLevel.id) ?? { total: atlas.count, seen: 0, mastered: 0, unseen: atlas.count };
+  const totalReady = plan.due.length + plan.fresh.length;
+  const mistakeIds = useMemo(
+    () =>
+      progress.mistakes.filter((id) => {
+        const ref = atlas.byId.get(id);
+        return !!ref && matchesVocabLevel(ref, settings.vocabLevel);
+      }),
+    [atlas, progress.mistakes, settings.vocabLevel],
+  );
+
+  const start = (opts?: { reviewOnly?: boolean; newOnly?: boolean; resume?: boolean }) => {
+    if (!opts?.resume) {
+      const s = buildSession(atlas, progress, settings, {
+        reviewOnly: opts?.reviewOnly,
+        newOnly: opts?.newOnly,
+      });
       if (!s.steps.length) return;
       store.progress((p) => ({ ...p, session: s }));
     }
@@ -86,12 +116,17 @@ export function Today({ paused = false }: { paused?: boolean }) {
   };
 
   const startMistakes = () => {
-    if (active || !mistakeIds.length) return;
+    if (!mistakeIds.length) return;
     const s = buildSession(atlas, progress, settings, { ids: mistakeIds.slice(0, 20) });
     if (!s.steps.length) return;
     store.progress((p) => ({ ...p, session: s }));
     if (settings.sfx) void cue("start");
     go({ page: "learn" });
+  };
+
+  const selectLevel = (id: VocabLevelId) => {
+    if (settings.vocabLevel === id) return;
+    store.settings({ vocabLevel: id });
   };
 
   const week = Array.from({ length: 7 }, (_, i) => {
@@ -103,7 +138,7 @@ export function Today({ paused = false }: { paused?: boolean }) {
 
   const learned = Object.keys(progress.cards).length;
   const mastered = masteredCount(progress);
-  const teaser = (active ? active.newIds : plan.fresh).slice(0, 5).map((id) => atlas.byId.get(id)!).filter(Boolean);
+  const teaser = plan.fresh.slice(0, 5).map((id) => atlas.byId.get(id)!).filter(Boolean);
 
   return (
     <div className="page today">
@@ -114,76 +149,134 @@ export function Today({ paused = false }: { paused?: boolean }) {
         <h1 className="display">{greeting(now.getHours())}，探索者。</h1>
       </header>
 
-      <section className={`journey ${total === 0 && !active ? "is-clear" : ""}`}>
+      <section className="panel level-picker-panel" aria-label="词库等级分类">
+        <div className="panel-head">
+          <h3 className="eyebrow">选择词库等级</h3>
+          <span className="legend">
+            <i className="lg-seen" /> 已学 <i className="lg-done" /> 已掌握
+          </span>
+        </div>
+        <div className="vocab-level-grid" role="radiogroup" aria-label="词库分类">
+          {VOCAB_LEVELS.map((lv) => {
+            const st = levelStats.get(lv.id)!;
+            const selected = settings.vocabLevel === lv.id;
+            const seenPct = Math.round((st.seen / Math.max(1, st.total)) * 100);
+            const donePct = Math.round((st.mastered / Math.max(1, st.total)) * 100);
+            return (
+              <div
+                key={lv.id}
+                role="radio"
+                aria-checked={selected}
+                tabIndex={0}
+                className={`vocab-level-card ${selected ? "is-on" : ""}`}
+                onClick={() => selectLevel(lv.id)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    selectLevel(lv.id);
+                  }
+                }}
+              >
+                <div className="vocab-level-top">
+                  <span className={`chip chip-level lv-${lv.tone}`}>{lv.cefrTag}</span>
+                  {selected && <span className="vocab-level-active">当前</span>}
+                </div>
+                <strong className="vocab-level-name">{lv.name}</strong>
+                <p className="vocab-level-desc">{lv.desc}</p>
+                <div className="vocab-level-bar" aria-hidden="true">
+                  <i className="bar-seen" style={{ width: `${seenPct}%` }} />
+                  <i className="bar-done" style={{ width: `${donePct}%` }} />
+                </div>
+                <div className="vocab-level-foot">
+                  <span>
+                    已学 <b>{st.seen.toLocaleString()}</b> / {st.total.toLocaleString()}
+                  </span>
+                  <button
+                    type="button"
+                    className="link vocab-level-browse"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      go({ page: "atlas", level: lv.id });
+                    }}
+                  >
+                    图鉴
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className={`journey ${totalReady === 0 && !active ? "is-clear" : ""}`}>
         <img className="journey-art" src={`${BRAND}/hero.webp`} alt="" fetchPriority="high" />
         <div className="journey-body">
-          {active ? (
+          <p className="eyebrow eyebrow-light">
+            当前词库 · {currentLevel.name}（{activeStat.total.toLocaleString()} 词）
+          </p>
+          {totalReady > 0 ? (
             <>
-              <p className="eyebrow eyebrow-light">旅程进行中</p>
-              <h2>
-                还剩 <b>{active.steps.length - active.index}</b> 步
-              </h2>
-              <p className="journey-lede">进度已保存，随时接着走。</p>
-            </>
-          ) : total > 0 ? (
-            <>
-              <p className="eyebrow eyebrow-light">今日旅程</p>
               <h2>
                 {plan.due.length > 0 && (
                   <>
-                    复习 <b>{plan.due.length}</b>
+                    待复习 <b>{plan.due.length}</b>
                   </>
                 )}
-                {plan.due.length > 0 && plan.fresh.length > 0 && <i> · </i>}
-                {plan.fresh.length > 0 && (
+                {plan.due.length > 0 && activeStat.unseen > 0 && <i> · </i>}
+                {activeStat.unseen > 0 && (
                   <>
-                    新词 <b>{plan.fresh.length}</b>
+                    未学 <b>{activeStat.unseen.toLocaleString()}</b>
                   </>
                 )}
               </h2>
-              <p className="journey-lede">约 {plan.minutes} 分钟。先温故，再知新。</p>
+              <p className="journey-lede">
+                自由节奏学习，不设每日任务上限。FSRS 自动安排遗忘临界点复习。
+              </p>
             </>
           ) : (
             <>
-              <p className="eyebrow eyebrow-light">今日已完成</p>
-              <h2>今天的星，都亮了。</h2>
-              <p className="journey-lede">记忆需要一点留白。想多走一段，也可以。</p>
+              <h2>{currentLevel.name}已全部点亮。</h2>
+              <p className="journey-lede">当前没有到期复习词。可以切换到其他等级，或去图鉴与练习巩固。</p>
             </>
           )}
           {teaser.length > 0 && (
-            <div className="teaser" aria-label="今天将遇见的新词">
+            <div className="teaser" aria-label="接下来将遇见的新词">
               {teaser.map((w, i) => (
                 <Illustration key={w.id} src={atlas.img(w, "thumb")} word={w.word} topic={w.topic} className={`teaser-${i}`} />
               ))}
-              <span>今天会遇见它们</span>
+              <span>即将遇见的新词</span>
             </div>
           )}
           <div className="journey-actions">
-            {active || total > 0 ? (
+            {totalReady > 0 && (
               <button className="btn btn-primary btn-xl" onClick={() => start()}>
-                {active ? "继续旅程" : "开始今天的旅程"} <ArrowRight size={20} />
-              </button>
-            ) : (
-              <button className="btn btn-primary btn-xl" onClick={() => start({ extra: 5 })}>
-                再认识 5 个新词 <Sparkles size={18} />
+                开始学习 {currentLevel.short} <ArrowRight size={20} />
               </button>
             )}
-            {!active && plan.due.length > 0 && plan.fresh.length > 0 && (
+            {active && (
+              <button className="btn btn-glass" onClick={() => start({ resume: true })}>
+                继续上次进度（剩 {active.steps.length - active.index} 步）
+              </button>
+            )}
+            {plan.due.length > 0 && plan.fresh.length > 0 && (
               <>
                 <button className="btn btn-glass" onClick={() => start({ reviewOnly: true })}>
-                  只复习
+                  只复习 ({plan.due.length})
                 </button>
                 <button className="btn btn-glass" onClick={() => start({ newOnly: true })}>
                   只学新词
                 </button>
               </>
             )}
-            {!active && mistakeIds.length > 0 && (
+            {mistakeIds.length > 0 && (
               <button className="btn btn-glass" onClick={startMistakes}>
                 <RotateCcw size={16} /> 复习错词 ({mistakeIds.length})
               </button>
             )}
-            {!active && total === 0 && (
+            <button className="btn btn-glass" onClick={() => go({ page: "atlas", level: currentLevel.id })}>
+              <BookOpen size={17} /> 浏览{currentLevel.short}图鉴
+            </button>
+            {totalReady === 0 && (
               <button className="btn btn-glass" onClick={() => go({ page: "practice" })}>
                 <Keyboard size={18} /> 打字练习
               </button>
@@ -193,19 +286,19 @@ export function Today({ paused = false }: { paused?: boolean }) {
       </section>
 
       <div className="today-grid">
-        <WordOfDay />
+        <WordOfDay levelId={currentLevel.id} />
 
         <section className="panel streak-panel">
           <div className="panel-head">
-            <h3 className="eyebrow">这一周</h3>
+            <h3 className="eyebrow">学习记录</h3>
             <span className={`streak ${streak ? "is-on" : ""}`}>
               <Flame size={16} /> 连续 {streak} 天
             </span>
           </div>
           <div className="streak-body">
-            <Ring value={goal ? doneToday / goal : 0} size={112} stroke={8} tone="terra">
-              <b>{doneToday}</b>
-              <small>今日答题</small>
+            <Ring value={activeStat.total ? activeStat.seen / activeStat.total : 0} size={112} stroke={8} tone="terra">
+              <b>{Math.round((activeStat.seen / Math.max(1, activeStat.total)) * 100)}%</b>
+              <small>{currentLevel.short}进度</small>
             </Ring>
             <ol className="week">
               {week.map((d) => (
@@ -232,21 +325,14 @@ export function Today({ paused = false }: { paused?: boolean }) {
           </dl>
         </section>
 
-        <LevelPath onOpenPlacement={() => setPlacementOpen(true)} />
         <GalaxyPanel learned={learned} total={atlas.count} paused={paused} />
         <Topics />
       </div>
-      {placementOpen && (
-        <Suspense fallback={null}>
-          <PlacementModal open={placementOpen} onClose={() => setPlacementOpen(false)} />
-        </Suspense>
-      )}
     </div>
   );
 }
 
 function GalaxyPanel({ learned, total, paused }: { learned: number; total: number; paused: boolean }) {
-  const today = useStore((s) => s.progress.days[dayKey()]);
   const ids = useStore((s) => s.progress.cards);
   const todayIds = useMemo(() => {
     const start = new Date();
@@ -255,7 +341,6 @@ function GalaxyPanel({ learned, total, paused }: { learned: number; total: numbe
       .filter(([, c]) => c.seen >= start.getTime())
       .map(([id]) => id);
   }, [ids]);
-  void today;
   return (
     <section className="galaxy-panel" onClick={() => go({ page: "atlas", view: "galaxy" })} role="link" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && go({ page: "atlas", view: "galaxy" })}>
       {paused ? (
@@ -279,20 +364,20 @@ function GalaxyPanel({ learned, total, paused }: { learned: number; total: numbe
   );
 }
 
-function WordOfDay() {
+function WordOfDay({ levelId }: { levelId: VocabLevelId }) {
   const atlas = useAtlas();
   const pick = useMemo(() => {
-    const pool = atlas.words.filter((w) => w.cefr >= 2 && w.media & 1);
+    const pool = atlas.words.filter((w) => matchesVocabLevel(w, levelId) && w.media & 1);
     const list = pool.length ? pool : atlas.words;
-    return list[hashSeed(dayKey()) % list.length];
-  }, [atlas]);
+    return list[hashSeed(`${dayKey()}-${levelId}`) % list.length];
+  }, [atlas, levelId]);
   const { entry } = useEntry(pick?.id);
   if (!pick) return null;
   return (
-    <section className="panel wotd" onClick={() => openWord(pick.id)} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && openWord(pick.id)} aria-label={`今日一词：${pick.word}`}>
+    <section className="panel wotd" onClick={() => openWord(pick.id)} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && openWord(pick.id)} aria-label={`推荐一词：${pick.word}`}>
       <Illustration src={atlas.img(pick)} word={pick.word} topic={pick.topic} className="wotd-art" />
       <div className="wotd-body">
-        <h3 className="eyebrow">今日一词</h3>
+        <h3 className="eyebrow">推荐一词</h3>
         <p className="wotd-word" lang="en">
           {pick.word}
         </p>
@@ -312,62 +397,6 @@ function WordOfDay() {
   );
 }
 
-function LevelPath({ onOpenPlacement }: { onOpenPlacement: () => void }) {
-  const atlas = useAtlas();
-  const cards = useStore((s) => s.progress.cards);
-  const start = useStore((s) => s.settings.startLevel);
-  const levels = useMemo(() => {
-    const out = atlas.cefr.map((name) => ({ name, total: 0, seen: 0, mastered: 0 }));
-    for (const w of atlas.words) {
-      const l = out[w.cefr];
-      l.total++;
-      const c = cards[w.id];
-      if (c) {
-        l.seen++;
-        if (isMastered(c)) l.mastered++;
-      }
-    }
-    return out;
-  }, [atlas, cards]);
-  const NAMES = ["入门", "基础", "进阶", "中高", "高级", "精通"];
-  return (
-    <section className="panel path-panel">
-      <div className="panel-head">
-        <h3 className="eyebrow">学习路线 · 从 A1 到 C2</h3>
-        <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", justifyContent: "flex-end" }}>
-          <span className="legend">
-            <i className="lg-seen" /> 已学 <i className="lg-done" /> 已掌握
-          </span>
-          <button type="button" className="link" onClick={onOpenPlacement}>
-            <Sparkles size={14} /> 2 分钟测词汇量
-          </button>
-        </div>
-      </div>
-      <ol className="route">
-        {levels.map((l, i) => {
-          const seen = l.seen / Math.max(1, l.total);
-          const done = l.mastered / Math.max(1, l.total);
-          return (
-            <li key={l.name} className={`${i === start ? "is-start" : ""} ${l.seen ? "is-on" : ""}`}>
-              <button onClick={() => go({ page: "atlas", level: l.name })} aria-label={`${l.name} ${NAMES[i]}，已学 ${l.seen} / ${l.total}`}>
-                <span className="station" style={{ "--seen": seen, "--done": done } as React.CSSProperties}>
-                  <b>{l.name}</b>
-                </span>
-                <span className="station-name">{NAMES[i]}</span>
-                <span className="station-count">
-                  {l.seen}
-                  <small>/{l.total}</small>
-                </span>
-                {i === start && <span className="station-flag">起点</span>}
-              </button>
-            </li>
-          );
-        })}
-      </ol>
-    </section>
-  );
-}
-
 function Topics() {
   const atlas = useAtlas();
   const counts = useMemo(() => {
@@ -378,7 +407,7 @@ function Topics() {
   return (
     <section className="topics-panel">
       <div className="panel-head">
-        <h3 className="eyebrow">按雅思话题探索</h3>
+        <h3 className="eyebrow">按话题探索</h3>
         <button className="link" onClick={() => go({ page: "atlas" })}>
           打开图鉴
         </button>

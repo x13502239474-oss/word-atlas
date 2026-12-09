@@ -6,7 +6,17 @@ import { isChinese, matchSense, searchAtlas } from "../lib/search";
 import { openWord } from "../lib/router";
 import { Illustration } from "./Illustration";
 
-export function Palette({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function Palette({
+  open,
+  onClose,
+  onPick,
+  placeholder,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onPick?: (w: WordRef) => void;
+  placeholder?: string;
+}) {
   const atlas = useAtlas();
   const [q, setQ] = useState("");
   const deferredQ = useDeferredValue(q);
@@ -28,7 +38,8 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
   if (!open) return null;
   const pick = (w: WordRef) => {
     onClose();
-    openWord(w.id);
+    if (onPick) onPick(w);
+    else openWord(w.id);
   };
   return (
     <div className="palette-root" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -38,7 +49,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
           <input
             ref={input}
             value={q}
-            placeholder="搜索英文或中文，例如 serendipity / 环境"
+            placeholder={placeholder ?? "搜索英文或中文，例如 serendipity / 环境"}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Escape") onClose();

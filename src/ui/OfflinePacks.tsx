@@ -1,8 +1,8 @@
 import { CheckCircle2, CloudDownload, HardDrive, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAtlas } from "../atlas/context";
+import { VOCAB_LEVELS, wordsForVocabLevel } from "../atlas/levels";
 import type { Accent, WordRef } from "../atlas/types";
-import { useStore } from "../store/store";
 import { toast } from "./Toast";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -74,7 +74,7 @@ function formatSize(bytes: number): string {
 
 export function OfflinePacks() {
   const atlas = useAtlas();
-  const accent = useStore((s) => s.settings.accent);
+  const accent: Accent = "us";
   const [packs, setPacks] = useState<Record<string, CachedPackInfo>>(() => readPacks());
   const [active, setActive] = useState<ActiveDownload | null>(null);
   const [clearing, setClearing] = useState(false);
@@ -105,14 +105,8 @@ export function OfflinePacks() {
   }, [refreshStorage]);
 
   const groups = useMemo<LevelGroup[]>(() => {
-    const buckets = new Map<number, WordRef[]>();
-    for (const w of atlas.words) {
-      const list = buckets.get(w.cefr);
-      if (list) list.push(w);
-      else buckets.set(w.cefr, [w]);
-    }
-    return atlas.cefr.map((level, index) => {
-      const words = buckets.get(index) ?? [];
+    return VOCAB_LEVELS.map((lv, index) => {
+      const words = wordsForVocabLevel(atlas, lv.id);
       const chunkSet = new Set<number>();
       let audioCount = 0;
       for (const w of words) {
@@ -122,7 +116,7 @@ export function OfflinePacks() {
       const chunks = [...chunkSet].sort((a, b) => a - b);
       const approxKb = chunks.length * EST_CHUNK_KB + audioCount * EST_AUDIO_KB;
       return {
-        level,
+        level: lv.name,
         index,
         words,
         chunks,
@@ -239,7 +233,7 @@ export function OfflinePacks() {
       return;
     }
 
-    const accentLabel = accent === "uk" ? "英式" : "美式";
+    const accentLabel = "美式";
     if (failed === 0 || succeeded / total >= 0.8) {
       const key = `${atlas.id}:${group.level}`;
       const next: Record<string, CachedPackInfo> = {
@@ -284,19 +278,19 @@ export function OfflinePacks() {
     }
   };
 
-  const accentLabel = accent === "uk" ? "英式" : "美式";
+  const accentLabel = "美式";
 
   return (
     <div className="offline-packs">
       <div className="offline-head">
-        <h4 className="eyebrow">CEFR 离线词包</h4>
+        <h4 className="eyebrow">分级离线词包</h4>
         <span className="offline-storage" title="浏览器本地离线存储估算">
           <HardDrive size={14} aria-hidden="true" />
           {storage ? `已用 ${formatSize(storage.usage)} / 可用 ${formatSize(storage.quota)}` : "浏览器未提供容量估算"}
         </span>
       </div>
       <p className="muted">
-        按难度预先缓存词条数据与当前发音（{accentLabel}），断网或在飞行模式下也能正常学习和听音。
+        按词库等级预先缓存词条数据与美式发音，断网或在飞行模式下也能正常学习和听音。
       </p>
 
       <div className="offline-grid">
@@ -314,7 +308,7 @@ export function OfflinePacks() {
                 {record && (
                   <span className="offline-badge">
                     <CheckCircle2 size={12} aria-hidden="true" />
-                    已缓存 · {record.accent === "uk" ? "英" : "美"}
+                    已缓存
                   </span>
                 )}
               </div>

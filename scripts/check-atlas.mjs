@@ -23,7 +23,6 @@ index.words.forEach((r, i) => {
   const need = [
     [1, `img/${id}.webp`],
     [1, `thumb/${id}.webp`],
-    [2, `audio/uk/${id}.mp3`],
     [4, `audio/us/${id}.mp3`],
     [8, `audio/ex/${id}.mp3`],
     [16, `audio/ex2/${id}.mp3`],

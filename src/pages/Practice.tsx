@@ -1,6 +1,7 @@
 import { Delete, Eraser, Headphones, Keyboard, RotateCcw, Type } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { prefetch, useAtlas } from "../atlas/context";
+import { getVocabLevel, wordsForVocabLevel } from "../atlas/levels";
 import type { Entry } from "../atlas/types";
 import { play, stopAudio } from "../lib/audio";
 import { diffSpelling } from "../lib/diff";
@@ -25,13 +26,14 @@ const SOURCES: [Source, string][] = [
   ["recent", "最近学过"],
   ["mistakes", "错词本"],
   ["saved", "收藏"],
-  ["path", "学习路线"],
+  ["path", "当前词库"],
 ];
 
 export function Practice() {
   const atlas = useAtlas();
   const progress = useStore((s) => s.progress);
-  const startLevel = useStore((s) => s.settings.startLevel);
+  const vocabLevel = useStore((s) => s.settings.vocabLevel);
+  const currentLevel = getVocabLevel(vocabLevel);
   const [mode, setMode] = useState<Mode>("word");
   const [source, setSource] = useState<Source>(() => (Object.keys(progress.cards).length ? "recent" : "path"));
   const [round, setRound] = useState<{ entries: Entry[]; key: number } | null>(null);
@@ -41,9 +43,15 @@ export function Practice() {
       .sort((a, b) => (b[1].last ?? 0) - (a[1].last ?? 0))
       .map(([id]) => id);
     const ids =
-      source === "recent" ? learned : source === "mistakes" ? progress.mistakes : source === "saved" ? progress.bookmarks : atlas.words.filter((w) => w.cefr >= startLevel).slice(0, 400).map((w) => w.id);
+      source === "recent"
+        ? learned
+        : source === "mistakes"
+          ? progress.mistakes
+          : source === "saved"
+            ? progress.bookmarks
+            : wordsForVocabLevel(atlas, vocabLevel).slice(0, 400).map((w) => w.id);
     return ids.filter((id) => atlas.byId.has(id));
-  }, [atlas, progress.cards, progress.mistakes, progress.bookmarks, source, startLevel]);
+  }, [atlas, progress.cards, progress.mistakes, progress.bookmarks, source, vocabLevel]);
 
   const start = async () => {
     const ids = practiceBatch(pool, hashSeed(String(Date.now())));
@@ -84,7 +92,7 @@ export function Practice() {
           <p className="muted">
             {pool.length
               ? source === "path"
-                ? "从学习路线的前 400 个词里随机抽 10 个。"
+                ? `从「${currentLevel.name}」前 ${pool.length} 个词里随机抽 10 个。`
                 : `可练 ${pool.length} 个词，每轮随机 10 个。`
               : "这里还没有词，先去学几个，或换个来源。"}
           </p>

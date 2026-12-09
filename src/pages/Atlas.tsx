@@ -26,6 +26,7 @@ import {
   useState,
 } from "react";
 import { useAtlas } from "../atlas/context";
+import { isVocabLevelId, matchesVocabLevel, VOCAB_LEVELS } from "../atlas/levels";
 import type { WordRef } from "../atlas/types";
 import {
   AudioPlaylist,
@@ -154,9 +155,11 @@ export function AtlasPage({
       : atlas.words;
     if (view === "galaxy") return base;
     const ti = topic ? atlas.topics.findIndex((t) => t[0] === topic) : -1;
-    const li = level ? atlas.cefr.indexOf(level) : -1;
+    const vocabId = isVocabLevelId(level) ? level : null;
+    const li = !vocabId && level ? atlas.cefr.indexOf(level) : -1;
     return base.filter((w) => {
       if (ti >= 0 && w.topic !== ti) return false;
+      if (vocabId && !matchesVocabLevel(w, vocabId)) return false;
       if (li >= 0 && w.cefr !== li) return false;
       const c = cards[w.id];
       const k = knownSet.has(w.id);
@@ -287,8 +290,8 @@ export function AtlasPage({
             都有一幅画。
           </h1>
           <p className="lede">
-            {atlas.examples.toLocaleString()} 条原创例句 · 英美发音 · 按难度和{" "}
-            {atlas.topics.length} 个雅思话题整理
+            {atlas.examples.toLocaleString()} 条原创例句 · 美式发音 · 按词库等级和{" "}
+            {atlas.topics.length} 个话题整理
           </p>
         </div>
         <label className="search">
@@ -315,22 +318,22 @@ export function AtlasPage({
       <div className="filters">
         {view !== "galaxy" && (
           <>
-            <div className="chips chips-scroll" role="group" aria-label="难度">
+            <div className="chips chips-scroll" role="group" aria-label="词库等级">
               <button
                 className={`chip-btn ${!level ? "is-on" : ""}`}
                 onClick={() => setFilter({ level: undefined })}
               >
-                所有难度
+                全部等级
               </button>
-              {atlas.cefr.map((l) => (
+              {VOCAB_LEVELS.map((lv) => (
                 <button
-                  key={l}
-                  className={`chip-btn lv lv-${l} ${level === l ? "is-on" : ""}`}
+                  key={lv.id}
+                  className={`chip-btn lv lv-${lv.tone} ${level === lv.id ? "is-on" : ""}`}
                   onClick={() =>
-                    setFilter({ level: level === l ? undefined : l })
+                    setFilter({ level: level === lv.id ? undefined : lv.id })
                   }
                 >
-                  {l}
+                  {lv.name}
                 </button>
               ))}
             </div>

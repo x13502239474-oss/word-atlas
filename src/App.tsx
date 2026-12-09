@@ -2,11 +2,12 @@ import { BookOpen, ChevronLeft, ChevronRight, Compass, Github, Keyboard, Moon, S
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { AtlasContext, useAtlas, useEntry } from "./atlas/context";
 import { loadOpenAtlas, loadPrivateAtlas } from "./atlas/data";
-import type { Atlas } from "./atlas/types";
+import type { Atlas, WordRef } from "./atlas/types";
 import { REPO_URL } from "./config";
 import { closeWord, currentLocation, go, openWord, useLocation, type Route } from "./lib/router";
 import { Today } from "./pages/Today";
 import { cue } from "./lib/sound";
+import { jumpToWordInSession } from "./store/session";
 import { store, useStore } from "./store/store";
 import { EntryView } from "./ui/EntryView";
 import { AmbienceController, AmbiencePicker } from "./ui/Ambience";
@@ -20,12 +21,11 @@ const AtlasPage = lazy(() => import("./pages/Atlas").then((m) => ({ default: m.A
 const About = lazy(() => import("./pages/About").then((m) => ({ default: m.About })));
 const Learn = lazy(() => import("./pages/Learn").then((m) => ({ default: m.Learn })));
 const Me = lazy(() => import("./pages/Me").then((m) => ({ default: m.Me })));
-const Onboarding = lazy(() => import("./pages/Onboarding").then((m) => ({ default: m.Onboarding })));
 const Practice = lazy(() => import("./pages/Practice").then((m) => ({ default: m.Practice })));
 const Splash = lazy(() => import("./ui/Splash").then((m) => ({ default: m.Splash })));
 
 const NAV: { page: Route["page"]; label: string; icon: typeof Compass }[] = [
-  { page: "today", label: "今日", icon: Compass },
+  { page: "today", label: "首页", icon: Compass },
   { page: "atlas", label: "图鉴", icon: BookOpen },
   { page: "practice", label: "练习", icon: Keyboard },
   { page: "me", label: "我的", icon: User },
@@ -94,8 +94,8 @@ export default function App() {
 }
 
 function Shell({ privateAvailable }: { privateAvailable: boolean }) {
+  const atlas = useAtlas();
   const { route, word } = useLocation();
-  const onboarded = useStore((s) => s.settings.onboarded);
   const theme = useStore((s) => s.settings.theme);
   const [palette, setPalette] = useState(false);
   const [splash, setSplash] = useState(shouldShowSplash);
@@ -108,14 +108,26 @@ function Shell({ privateAvailable }: { privateAvailable: boolean }) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPalette((p) => !p);
-      } else if (e.key === "/" && !typing && !focus) {
+      } else if (e.key === "/" && !typing) {
         e.preventDefault();
         setPalette(true);
       }
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [focus]);
+  }, []);
+
+  const handlePalettePick = useCallback(
+    (w: WordRef) => {
+      if (route.page === "learn") {
+        const { settings } = store.get();
+        store.progress((p) => jumpToWordInSession(atlas, p, settings, w.id));
+      } else {
+        openWord(w.id);
+      }
+    },
+    [atlas, route.page],
+  );
 
   useEffect(() => {
     if (!word) window.scrollTo({ top: 0 });
@@ -164,7 +176,7 @@ function Shell({ privateAvailable }: { privateAvailable: boolean }) {
         >
           {route.page === "today" && <Today paused={splash} />}
           {route.page === "atlas" && <AtlasPage route={route} />}
-          {route.page === "learn" && <Learn />}
+          {route.page === "learn" && <Learn onOpenSearch={() => setPalette(true)} />}
           {route.page === "practice" && <Practice />}
           {route.page === "me" && <Me privateAvailable={privateAvailable} />}
           {route.page === "about" && <About />}
@@ -196,12 +208,12 @@ function Shell({ privateAvailable }: { privateAvailable: boolean }) {
       )}
 
       <WordSheet id={word} />
-      <Palette open={palette} onClose={() => setPalette(false)} />
-      {!onboarded && route.page !== "about" && !splash && (
-        <Suspense fallback={null}>
-          <Onboarding />
-        </Suspense>
-      )}
+      <Palette
+        open={palette}
+        onClose={() => setPalette(false)}
+        onPick={handlePalettePick}
+        placeholder={focus ? "搜索英文或中文，选中直接跳转到该词学习…" : undefined}
+      />
       {splash && (
         <Suspense fallback={null}>
           <Splash onDone={() => setSplash(false)} />

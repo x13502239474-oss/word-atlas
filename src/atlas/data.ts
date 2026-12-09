@@ -92,9 +92,10 @@ export async function loadOpenAtlas(): Promise<Atlas> {
         ? url(`${size === "thumb" ? "thumb" : "img"}/${ref.id}.webp`)
         : null,
     audio(ref, kind) {
+      const resolvedKind = kind === "uk" ? "us" : kind;
       const m = "media" in ref && typeof ref.media === "number" ? ref.media : (ref as Entry).m;
-      const bit = MEDIA[kind];
-      return m & bit ? url(`audio/${kind}/${ref.id}.mp3`) : null;
+      const bit = MEDIA[resolvedKind];
+      return m & bit ? url(`audio/${resolvedKind}/${ref.id}.mp3`) : null;
     },
   };
 }

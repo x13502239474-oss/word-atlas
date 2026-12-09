@@ -12,11 +12,11 @@ export function About() {
         <img src={`${BASE}brand/og.webp`} alt="" />
         <div>
           <p className="eyebrow">关于词光</p>
-          <h1 className="display">一词一画，点亮雅思。</h1>
+          <h1 className="display">一词一画，点亮词汇。</h1>
           <p className="lede">
-            词光把雅思阅读 8000 词整理成 {atlas.count.toLocaleString()} 个词条。每个词一幅原创插画，一句日常例句，一句雅思例句，配英美发音、常用搭配和易混提示。学会一个，就在你的星图上点亮一颗星。
+            基于开源项目 <a href="https://github.com/designfuchen/word-atlas" target="_blank" rel="noreferrer">Word Atlas（词光）</a> 二次整理，将 {atlas.count.toLocaleString()} 个词条划分为初中、高中、四级、六级、雅思 5 个等级。每个词配一幅原创插画、双语例句、美式发音、默写练习与 FSRS 间隔复习。
           </p>
-          <p className="lede">它免费、开源、无需注册。代码用 MIT，词库用 CC BY 4.0，谁都可以拿去用。</p>
+          <p className="lede">它免费、开源、无需注册。代码遵循 MIT，词库与媒体内容遵循 CC BY 4.0（署名 Word Atlas contributors）。</p>
           <div className="about-actions">
             <a className="btn btn-primary" href={REPO_URL} target="_blank" rel="noreferrer">
               <Github size={18} /> 在 GitHub 上查看

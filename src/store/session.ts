@@ -1,3 +1,4 @@
+import { matchesVocabLevel } from "../atlas/levels";
 import type { Atlas, WordRef } from "../atlas/types";
 import { MEDIA } from "../atlas/types";
 import { hashSeed, normalize, shuffle } from "../lib/text";
@@ -16,32 +17,33 @@ export function newToday(p: Progress, now = Date.now()) {
   return p.days[dayKey(new Date(now))]?.n ?? 0;
 }
 
-/** Next unseen words along the learning path, starting at the learner's level. */
+/** Next unseen words in the active vocabulary level (no daily cap). */
 export function nextNew(atlas: Atlas, p: Progress, settings: Settings, count: number) {
   const out: string[] = [];
   const picked = new Set<string>();
   const known = p.known?.length ? new Set(p.known) : null;
-  const pass = (from: number) => {
-    for (const w of atlas.words) {
-      if (out.length >= count) return;
-      if (w.cefr < from || p.cards[w.id] || known?.has(w.id) || picked.has(w.id)) continue;
-      picked.add(w.id);
-      out.push(w.id);
-    }
-  };
-  pass(settings.startLevel);
-  if (out.length < count) pass(0);
+  for (const w of atlas.words) {
+    if (out.length >= count) break;
+    if (!matchesVocabLevel(w, settings.vocabLevel)) continue;
+    if (p.cards[w.id] || known?.has(w.id) || picked.has(w.id)) continue;
+    picked.add(w.id);
+    out.push(w.id);
+  }
   return out;
 }
 
 export function todayPlan(atlas: Atlas, p: Progress, s: Settings, now = Date.now()) {
-  const due = dueIds(p, now).filter((id) => atlas.byId.has(id));
-  const newLeft = Math.max(0, s.dailyNew - newToday(p, now));
-  const fresh = nextNew(atlas, p, s, newLeft);
+  const due = dueIds(p, now).filter((id) => {
+    const ref = atlas.byId.get(id);
+    return !!ref && matchesVocabLevel(ref, s.vocabLevel);
+  });
+  const batchSize = Math.max(1, s.dailyNew || 10);
+  const fresh = nextNew(atlas, p, s, batchSize);
   return { due, fresh, minutes: Math.max(1, Math.round(due.length * 0.25 + fresh.length * 0.9)) };
 }
 
 function quizKind(ref: WordRef, p: Progress, s: Settings, salt: number): QuizKind {
+  if (s.dictationMode) return "spell";
   const c = p.cards[ref.id];
   const hasImg = !!(ref.media & MEDIA.img);
   const roll = hashSeed(ref.id + salt) % 100;
@@ -141,6 +143,81 @@ export function applySpellSetting(atlas: Atlas, p: Progress, s: Settings): Progr
       : { id: step.id, kind, options: distractors(atlas, ref, kind, seed) };
   });
   return changed ? { ...p, session: { ...sess, steps } } : p;
+}
+
+/**
+ * Rewrite remaining un-answered quiz steps when dictation mode is toggled live in Learn.
+ */
+export function applyDictationMode(atlas: Atlas, p: Progress, s: Settings): Progress {
+  if (!p.session || p.session.finished) return p;
+  const sess = p.session;
+  const startIdx = sess.pending ? sess.index + 1 : sess.index;
+  let changed = false;
+  const steps = sess.steps.map((step, i): Step => {
+    if (i < startIdx || step.kind === "intro") return step;
+    const ref = atlas.byId.get(step.id);
+    if (!ref) return step;
+    if (s.dictationMode) {
+      if (step.kind === "spell") return step;
+      changed = true;
+      return step.retry ? { id: step.id, kind: "spell", retry: true } : { id: step.id, kind: "spell" };
+    } else {
+      if (step.kind !== "spell") return step;
+      const seed = sess.started + i + 7919;
+      const kind = quizKind(ref, p, { ...s, dictationMode: false }, seed);
+      if (kind === "spell") return step;
+      changed = true;
+      return step.retry
+        ? { id: step.id, kind, retry: true, options: distractors(atlas, ref, kind, seed) }
+        : { id: step.id, kind, options: distractors(atlas, ref, kind, seed) };
+    }
+  });
+  return changed ? { ...p, session: { ...sess, steps } } : p;
+}
+
+/**
+ * Jump directly to a searched word inside the Learn session, inserting it at the
+ * current index so the learner can immediately study or dictate it without losing progress.
+ */
+export function jumpToWordInSession(atlas: Atlas, p: Progress, s: Settings, wordId: string): Progress {
+  const ref = atlas.byId.get(wordId);
+  if (!ref) return p;
+  const now = Date.now();
+  const isNew = !p.cards[wordId];
+  const step: Step = s.dictationMode ? { id: wordId, kind: "spell" } : { id: wordId, kind: "intro" };
+  const sess = p.session;
+  if (!sess || sess.finished || sess.index >= sess.steps.length) {
+    const freshSess: ActiveSession = {
+      id: `s${now}`,
+      started: now,
+      steps: [step],
+      index: 0,
+      graded: {},
+      newIds: isNew ? [wordId] : [],
+      reviewIds: isNew ? [] : [wordId],
+    };
+    return { ...p, session: freshSess };
+  }
+  const cur = sess.steps[sess.index];
+  // Already standing on this word in the requested mode: just clear pending if needed.
+  if (cur && cur.id === wordId && cur.kind === step.kind && !sess.pending) return p;
+  const steps = [...sess.steps];
+  const insertAt = sess.pending ? sess.index + 1 : sess.index;
+  steps.splice(insertAt, 0, step);
+  const newIds = isNew && !sess.newIds.includes(wordId) ? [...sess.newIds, wordId] : sess.newIds;
+  const reviewIds = !isNew && !sess.reviewIds.includes(wordId) ? [...sess.reviewIds, wordId] : sess.reviewIds;
+  return {
+    ...p,
+    session: {
+      ...sess,
+      steps,
+      index: insertAt,
+      pending: undefined,
+      finished: undefined,
+      newIds,
+      reviewIds,
+    },
+  };
 }
 
 /**

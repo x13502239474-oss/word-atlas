@@ -99,9 +99,7 @@ export async function renderWordCard(atlas: Atlas, e: Entry) {
   ctx.font = `400 34px ${SANS}`;
   ctx.fillStyle = "#6B6F80";
   ctx.fillText(
-    [e.uk && `英 ${e.uk}`, e.us && e.us !== e.uk && `美 ${e.us}`]
-      .filter(Boolean)
-      .join("    "),
+    e.us || e.uk ? `美 ${e.us || e.uk}` : "",
     pad,
     y,
     art,

@@ -4282,3 +4282,180 @@ a:hover .mark-needle,
   box-shadow: 0 0 0 2px color-mix(in oklab, var(--terra) 18%, transparent);
 }
 
+/* ---------- 5-tier vocabulary levels & Learn dictation/search tools ---------- */
+
+.level-picker-panel {
+  margin-bottom: 20px;
+}
+.vocab-level-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+@media (max-width: 980px) {
+  .vocab-level-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .vocab-level-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+.vocab-level-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 14px 12px;
+  border-radius: var(--r);
+  background: var(--paper-2);
+  border: 1.5px solid var(--line);
+  cursor: pointer;
+  transition:
+    transform 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    background 0.16s ease;
+  text-align: left;
+}
+.vocab-level-card:hover {
+  border-color: var(--line-strong);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+}
+.vocab-level-card:focus-visible {
+  outline: 2px solid var(--terra);
+  outline-offset: 2px;
+}
+.vocab-level-card.is-on {
+  background: color-mix(in oklab, var(--terra) 10%, var(--card));
+  border-color: var(--terra);
+  box-shadow: 0 10px 26px -16px color-mix(in oklab, var(--terra) 65%, transparent);
+}
+.vocab-level-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.vocab-level-active {
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--terra);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.vocab-level-name {
+  font: 600 17px / 1.25 var(--serif);
+  color: var(--ink);
+  margin-top: 2px;
+}
+.vocab-level-desc {
+  font-size: 12.5px;
+  color: var(--ink-3);
+  line-height: 1.4;
+}
+.vocab-level-bar {
+  position: relative;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+  margin-top: 4px;
+}
+.vocab-level-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 999px;
+}
+.vocab-level-bar .bar-seen {
+  background: var(--ochre);
+}
+.vocab-level-bar .bar-done {
+  background: var(--sage);
+}
+.vocab-level-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.vocab-level-foot b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.vocab-level-browse {
+  font-size: 12px;
+  padding: 0;
+}
+
+.learn-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--card);
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+.learn-tool-btn:hover {
+  border-color: var(--terra);
+  color: var(--ink);
+}
+.learn-tool-btn.is-on {
+  background: var(--terra);
+  border-color: var(--terra);
+  color: #fff;
+}
+@media (max-width: 559px) {
+  .learn-tool-btn {
+    padding: 0 10px;
+    gap: 4px;
+    font-size: 12.5px;
+  }
+  .learn-top {
+    gap: 8px;
+  }
+}
+.intro-mode-head {
+  width: 100%;
+  max-width: 680px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.learn-inline-btn {
+  height: 34px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+.intro-dictate-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+  text-align: center;
+}
+
+

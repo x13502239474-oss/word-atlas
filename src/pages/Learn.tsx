@@ -1,4 +1,4 @@
-import { ArrowRight, Check, Lightbulb, RotateCcw, Share2, Volume2, X } from "lucide-react";
+import { ArrowRight, Check, Eye, Lightbulb, PenLine, RotateCcw, Search, Share2, Volume2, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { prefetch, useAtlas, useEntry } from "../atlas/context";
 import type { Entry, WordRef } from "../atlas/types";
@@ -10,7 +10,7 @@ import { go } from "../lib/router";
 import { accepts, spellingsOf } from "../lib/spelling";
 import { gap, normalize } from "../lib/text";
 import { clampSpellInput } from "../lib/typing";
-import { answer, advance, applySpellSetting, buildSession, gradeFor, sanitizeSession, sessionStats } from "../store/session";
+import { answer, advance, applyDictationMode, applySpellSetting, buildSession, gradeFor, sanitizeSession, sessionStats } from "../store/session";
 import { Rating } from "../store/srs";
 import { store, useStore, type ActiveSession, type QuizKind, type Step } from "../store/store";
 import { EntryView, Highlight } from "../ui/EntryView";
@@ -40,7 +40,7 @@ function LoadError({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-export function Learn() {
+export function Learn({ onOpenSearch }: { onOpenSearch?: () => void }) {
   const atlas = useAtlas();
   const session = useStore((s) => s.progress.session);
   const [ready, setReady] = useState(false);
@@ -75,17 +75,19 @@ export function Learn() {
     store.progress((p) => ({ ...p, session: s }));
   }, [atlas]);
 
+  const currentStepId = session && session.index < session.steps.length ? session.steps[session.index].id : null;
   const ids = useMemo(() => {
     if (!session) return [];
     const fromCurrent = session.steps.slice(Math.max(0, session.index)).map((s) => s.id);
     const all = session.steps.map((s) => s.id);
     return [...new Set([...fromCurrent, ...all])].filter((id) => atlas.byId.has(id));
-  }, [atlas, session?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [atlas, session?.id, currentStepId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!ids.length) return;
     let live = true;
-    setReady(false);
+    const activeLoaded = Boolean(currentStepId && atlas.peek(currentStepId));
+    if (!activeLoaded) setReady(false);
     setLoadError(false);
     // Load the active chunk before rendering, the rest in the background.
     prefetch(atlas, ids.slice(0, 6))
@@ -104,7 +106,7 @@ export function Learn() {
     return () => {
       live = false;
     };
-  }, [atlas, ids, attempt]);
+  }, [atlas, ids, attempt, currentStepId]);
 
   useEffect(() => () => stopAudio(), []);
 
@@ -128,16 +130,24 @@ export function Learn() {
       </div>
     );
   }
-  return <Runner session={session} />;
+  return <Runner session={session} onOpenSearch={onOpenSearch} />;
 }
 
-function Runner({ session }: { session: ActiveSession }) {
+function Runner({ session, onOpenSearch }: { session: ActiveSession; onOpenSearch?: () => void }) {
+  const atlas = useAtlas();
+  const dictationMode = useStore((s) => s.settings.dictationMode);
   const [stepRetry, setStepRetry] = useState(0);
   const step = session.steps[session.index];
   const total = session.steps.length;
   const exit = () => {
     stopAudio();
     go({ page: "today" });
+  };
+  const toggleDictation = () => {
+    const next = !dictationMode;
+    store.settings({ dictationMode: next });
+    const nextSettings = { ...store.get().settings, dictationMode: next };
+    store.progress((p) => applyDictationMode(atlas, p, nextSettings));
   };
   const retryStep = () => setStepRetry((k) => k + 1);
   return (
@@ -153,9 +163,32 @@ function Runner({ session }: { session: ActiveSession }) {
           {session.index + 1}
           <small>/{total}</small>
         </span>
+        {onOpenSearch && (
+          <button
+            type="button"
+            className="learn-tool-btn"
+            onClick={onOpenSearch}
+            aria-label="搜索并跳转到任意词"
+            title="搜索并跳转到任意词（⌘K 或 /）"
+          >
+            <Search size={15} />
+            <span className="learn-tool-label">搜索跳转</span>
+          </button>
+        )}
+        <button
+          type="button"
+          className={`learn-tool-btn ${dictationMode ? "is-on" : ""}`}
+          onClick={toggleDictation}
+          aria-pressed={dictationMode}
+          aria-label={dictationMode ? "关闭默写模式" : "开启默写模式"}
+          title="切换默写模式：遮住拼写，看释义与听美音默写单词"
+        >
+          <PenLine size={15} />
+          <span className="learn-tool-label">默写</span>
+        </button>
         <AmbiencePicker />
       </header>
-      <main className="learn-stage" key={`${session.id}-${session.index}-${stepRetry}`}>
+      <main className="learn-stage" key={`${session.id}-${session.index}-${step.id}-${step.kind}-${stepRetry}`}>
         {step.kind === "intro" ? (
           <Intro step={step} onRetry={retryStep} />
         ) : (
@@ -173,27 +206,127 @@ function useStepTimer() {
 
 function Intro({ step, onRetry }: { step: Step; onRetry: () => void }) {
   const atlas = useAtlas();
+  const ref = atlas.byId.get(step.id)!;
   const { entry, error } = useEntry(step.id);
   const settings = useStore((s) => s.settings);
   const elapsed = useStepTimer();
+  const [dictating, setDictating] = useState(() => settings.dictationMode);
+  const [hints, setHints] = useState(0);
+  const [checked, setChecked] = useState<{ correct: boolean; value: string } | undefined>(undefined);
+  const [resetKey, setResetKey] = useState(0);
+  const spellInputRef = useRef<HTMLInputElement>(null);
+
   useEffect(() => {
-    if (entry && settings.autoplay) void play(atlas.audio(entry, settings.accent), entry.w, settings.accent);
-  }, [entry, atlas, settings.autoplay, settings.accent]);
+    setDictating(settings.dictationMode);
+    setHints(0);
+    setChecked(undefined);
+  }, [settings.dictationMode, step.id]);
+
+  useEffect(() => {
+    if (entry && settings.autoplay) void play(atlas.audio(entry, "us"), entry.w, "us");
+  }, [entry, atlas, settings.autoplay]);
+
   const next = useCallback(() => {
     stopAudio();
     if (store.get().settings.sfx) void cue("flip");
     advance(elapsed());
   }, [elapsed]);
-  useKeys(entry ? { Enter: next, " ": next } : {});
+
+  const handleCheck = (v: string) => {
+    if (!entry) return;
+    const ok = accepts(v, entry.w);
+    if (ok) {
+      const el = document.querySelector<HTMLElement>(".slots");
+      const r = el?.getBoundingClientRect();
+      if (r) burst(r.left + r.width / 2, r.top + r.height / 2);
+    }
+    if (settings.sfx) void cue(ok ? "correct" : "wrong");
+    setChecked({ correct: ok, value: v });
+    void play(atlas.audio(entry, "us"), entry.w, "us");
+  };
+
+  const resetDictation = () => {
+    setChecked(undefined);
+    setHints(0);
+    setResetKey((k) => k + 1);
+    requestAnimationFrame(() => spellInputRef.current?.focus());
+  };
+
+  useKeys(entry && (!dictating || !!checked) ? { Enter: next, " ": next } : {});
+
   if (error) return <LoadError onRetry={onRetry} />;
   if (!entry) return <span className="spinner" />;
+
+  if (dictating) {
+    return (
+      <div className={`quiz quiz-spell ${checked ? (checked.correct ? "is-right" : "is-wrong") : ""}`}>
+        <div className="intro-mode-head">
+          <p className="stage-label">
+            <span className="dot dot-new" /> 默写练习
+          </p>
+          <button
+            type="button"
+            className="btn btn-ghost learn-inline-btn"
+            onClick={() => setDictating(false)}
+          >
+            <Eye size={15} /> 查看词卡
+          </button>
+        </div>
+        <section className="prompt">
+          <SpellPrompt
+            entry={entry}
+            refw={ref}
+            hints={hints}
+            onSpeak={() => !checked && spellInputRef.current?.focus({ preventScroll: true })}
+          />
+        </section>
+        <SpellInput
+          key={`${entry.id}-${resetKey}`}
+          entry={entry}
+          pending={checked}
+          hints={hints}
+          inputRef={spellInputRef}
+          onHint={() => setHints((h) => Math.min(entry.w.length - 1, h + 1))}
+          onSubmit={handleCheck}
+        />
+        {checked && (
+          <div className="intro-dictate-foot">
+            <p className="feedback-verdict">{checked.correct ? "拼写正确！" : `正确拼写：${entry.w}`}</p>
+            <div className="learn-actions">
+              <button type="button" className="btn btn-ghost" onClick={resetDictation}>
+                <RotateCcw size={16} /> 再默写一遍
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => setDictating(false)}>
+                <Eye size={16} /> 看词卡详情
+              </button>
+              <button type="button" className="btn btn-primary btn-xl" onClick={next} autoFocus>
+                继续 <ArrowRight size={20} />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="intro">
       <p className="stage-label">
-        <span className="dot dot-new" /> 初次见面
+        <span className="dot dot-new" /> 词卡学习
       </p>
       <EntryView entry={entry} mode="intro" />
       <footer className="learn-actions">
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={() => {
+            setChecked(undefined);
+            setHints(0);
+            setDictating(true);
+          }}
+        >
+          <PenLine size={17} /> 默写本词
+        </button>
         <button className="btn btn-primary btn-xl" onClick={next} autoFocus>
           认识了 <ArrowRight size={20} />
         </button>
@@ -280,7 +413,7 @@ function Quiz({ step, session, onRetry }: { step: Step & { kind: QuizKind }; ses
             <h2 className="headword" lang="en">
               {entry.w}
             </h2>
-            <Speak url={atlas.audio(entry, settings.accent)} text={entry.w} accent={settings.accent} label={<span className="ipa">{settings.accent === "us" ? entry.us || entry.uk : entry.uk || entry.us}</span>} />
+            <Speak url={atlas.audio(entry, "us")} text={entry.w} accent="us" label={<span className="ipa">{entry.us || entry.uk}</span>} />
           </div>
         )}
         {step.kind === "picture" && (
@@ -482,7 +615,7 @@ function Feedback({ entry, refw, correct, onNext }: { entry: Entry; refw: WordRe
           <p className="feedback-verdict">{correct ? "答对了" : "没关系，记住它"}</p>
           <p className="feedback-word">
             <b lang="en">{entry.w}</b>
-            <span className="ipa">{entry.uk || entry.us}</span>
+            <span className="ipa">{entry.us || entry.uk}</span>
           </p>
           <p className="feedback-zh">
             {entry.senses

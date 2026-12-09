@@ -40,34 +40,22 @@ export function Pronounce({
   refw: WordRef | Entry;
 }) {
   const atlas = useAtlas();
-  const accent = useStore((s) => s.settings.accent);
-  const both = entry.uk && entry.us && entry.uk !== entry.us;
-  const items: ["uk" | "us", string, string][] = both
-    ? [
-        ["uk", "英", entry.uk],
-        ["us", "美", entry.us],
-      ]
-    : [[accent, accent === "uk" ? "英" : "美", entry.uk || entry.us]];
-  if (!both && items[0][2] === "") return null;
+  const ipa = entry.us || entry.uk;
+  if (!ipa && !atlas.audio(refw, "us")) return null;
   return (
     <div className="pron">
-      {(accent === "us" ? [...items].reverse() : items).map(
-        ([acc, label, ipa]) => (
-          <Speak
-            key={acc}
-            url={atlas.audio(refw, acc)}
-            text={entry.w}
-            accent={acc}
-            size="sm"
-            label={
-              <>
-                <em>{label}</em>
-                <span className="ipa">{ipa}</span>
-              </>
-            }
-          />
-        ),
-      )}
+      <Speak
+        url={atlas.audio(refw, "us")}
+        text={entry.w}
+        accent="us"
+        size="sm"
+        label={
+          <>
+            <em>美</em>
+            {ipa && <span className="ipa">{ipa}</span>}
+          </>
+        }
+      />
     </div>
   );
 }
@@ -86,7 +74,6 @@ export function EntryView({
   const card = useStore((s) => s.progress.cards[entry.id]);
   const saved = useStore((s) => s.progress.bookmarks.includes(entry.id));
   const known = useStore((s) => isKnown(s.progress, entry.id));
-  const accent = useStore((s) => s.settings.accent);
   const firstZh = entry.senses[0]?.zh ?? "";
 
   useEffect(() => {
@@ -252,7 +239,7 @@ export function EntryView({
                     <Speak
                       url={exUrls[i] ?? null}
                       text={x.en}
-                      accent={i === 1 && exUrls[1] ? "us" : accent}
+                      accent="us"
                       size="sm"
                       className="ex-speak"
                     />

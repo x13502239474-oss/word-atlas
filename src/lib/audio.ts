@@ -245,7 +245,7 @@ function speakUtterance(
 export async function play(
   url: string | null | undefined,
   text: string,
-  accent: "uk" | "us" = "uk",
+  accent: "uk" | "us" = "us",
   rate = 1,
   meta?: MediaMeta,
 ) {
@@ -319,7 +319,7 @@ export class AudioPlaylist {
   private readonly handleErrorBound: () => void;
 
   constructor(tracks: PlaylistTrack[] = [], options: PlaylistOptions = {}) {
-    this.defaultAccent = options.accent ?? "uk";
+    this.defaultAccent = options.accent ?? "us";
     this.gapMs = options.gapMs ?? 650;
     this.onTrackChange = options.onTrackChange;
     this.createAudio =

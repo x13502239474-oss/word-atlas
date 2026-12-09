@@ -5,7 +5,7 @@ import { play } from "../lib/audio";
 export function Speak({
   url,
   text,
-  accent = "uk",
+  accent = "us",
   label,
   size = "md",
   rate = 1,

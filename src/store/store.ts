@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { isVocabLevelId, type VocabLevelId } from "../atlas/levels";
 import type { Accent } from "../atlas/types";
 import { idbAvailable, idbGet, idbPut } from "./idb";
 import type { CardState, Grade } from "./srs";
@@ -67,6 +68,8 @@ export interface Settings {
   theme: "system" | "light" | "dark";
   sfx: boolean;
   spell: boolean;
+  dictationMode: boolean;
+  vocabLevel: VocabLevelId;
   startLevel: number;
   onboarded: boolean;
   dataset: "open" | "private";
@@ -76,15 +79,17 @@ export interface Settings {
 }
 
 export const defaultSettings: Settings = {
-  accent: "uk",
+  accent: "us",
   autoplay: true,
   dailyNew: 10,
   retention: 0.9,
   theme: "dark",
   sfx: true,
   spell: true,
+  dictationMode: false,
+  vocabLevel: "ielts",
   startLevel: 0,
-  onboarded: false,
+  onboarded: true,
   dataset: "open",
   ambience: "off",
   ambienceVolume: 0.45,
@@ -183,15 +188,18 @@ export function sanitizeProgress(v: unknown, datasetId: string): Progress {
 export function sanitizeSettings(v: unknown): Settings {
   const s = { ...defaultSettings };
   if (!isObj(v)) return s;
-  if (v.accent === "uk" || v.accent === "us") s.accent = v.accent;
+  // US-only audio in this build.
+  s.accent = "us";
   if (typeof v.autoplay === "boolean") s.autoplay = v.autoplay;
-  if (num(v.dailyNew, 0, 100)) s.dailyNew = Math.round(v.dailyNew as number);
+  if (num(v.dailyNew, 1, 100)) s.dailyNew = Math.round(v.dailyNew as number);
   if (num(v.retention, 0.7, 0.97)) s.retention = v.retention as number;
   if (v.theme === "system" || v.theme === "light" || v.theme === "dark") s.theme = v.theme;
   if (typeof v.sfx === "boolean") s.sfx = v.sfx;
   if (typeof v.spell === "boolean") s.spell = v.spell;
+  if (typeof v.dictationMode === "boolean") s.dictationMode = v.dictationMode;
+  if (isVocabLevelId(v.vocabLevel)) s.vocabLevel = v.vocabLevel;
   if (num(v.startLevel, 0, 5)) s.startLevel = Math.round(v.startLevel as number);
-  if (typeof v.onboarded === "boolean") s.onboarded = v.onboarded;
+  s.onboarded = true;
   if (v.dataset === "open" || v.dataset === "private") s.dataset = v.dataset;
   if (["off", "stars", "rain", "sea", "forest", "fire", "voyage", "cafe"].includes(v.ambience as string)) s.ambience = v.ambience as Settings["ambience"];
   if (num(v.ambienceVolume, 0, 1)) s.ambienceVolume = v.ambienceVolume as number;
