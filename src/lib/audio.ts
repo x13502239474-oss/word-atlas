@@ -61,7 +61,7 @@ export interface PlaylistOptions {
   createAudio?: () => AudioElementLike | null;
 }
 
-const DEFAULT_ALBUM = "词光 · Word Atlas";
+const DEFAULT_ALBUM = "词屿 · WordIsle";
 const MEDIA_ACTIONS = [
   "play",
   "pause",

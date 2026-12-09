@@ -143,7 +143,7 @@ test("updateMediaSession updates metadata and handlers safely, tolerating unsupp
     const meta = fakeSession.metadata as FakeMediaMetadata;
     assert.equal(meta.init.title, "lantern");
     assert.equal(meta.init.artist, "灯笼 · B1");
-    assert.equal(meta.init.album, "词光 · Word Atlas");
+    assert.equal(meta.init.album, "词屿 · WordIsle");
     assert.equal(meta.init.artwork?.[0]?.src, "/img/lantern.webp");
     assert.equal(bound.get("nexttrack"), onNext);
 

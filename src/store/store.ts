@@ -93,7 +93,7 @@ export const defaultSettings: Settings = {
   dataset: "open",
   ambience: "off",
   ambienceVolume: 0.45,
-  splash: true,
+  splash: false,
 };
 
 export const emptyProgress = (datasetId: string): Progress => ({
@@ -203,7 +203,7 @@ export function sanitizeSettings(v: unknown): Settings {
   if (v.dataset === "open" || v.dataset === "private") s.dataset = v.dataset;
   if (["off", "stars", "rain", "sea", "forest", "fire", "voyage", "cafe"].includes(v.ambience as string)) s.ambience = v.ambience as Settings["ambience"];
   if (num(v.ambienceVolume, 0, 1)) s.ambienceVolume = v.ambienceVolume as number;
-  if (typeof v.splash === "boolean") s.splash = v.splash;
+  s.splash = false;
   return s;
 }
 
@@ -455,7 +455,7 @@ export function importBackup(text: string): { ok: true; cards: number } | { ok: 
     return { ok: false, error: "文件不是有效的 JSON。" };
   }
   if (!isObj(data) || data.app !== "word-atlas" || data.version !== 2 || !isObj(data.progress))
-    return { ok: false, error: "这不是词光的学习备份。" };
+    return { ok: false, error: "这不是词屿的学习备份。" };
   const id = state.progress.datasetId;
   if (data.progress.datasetId !== id) return { ok: false, error: "备份来自另一个词库，请先切换到对应词库。" };
   // Reject an unsupported inner version instead of letting sanitizeProgress empty it and overwrite real cards.

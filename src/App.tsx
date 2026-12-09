@@ -14,7 +14,6 @@ import { AmbienceController, AmbiencePicker } from "./ui/Ambience";
 import { Logo } from "./ui/Logo";
 import { Palette } from "./ui/Palette";
 import { Sheet } from "./ui/Sheet";
-import { shouldShowSplash } from "./ui/splashState";
 import { Toasts } from "./ui/Toast";
 
 const AtlasPage = lazy(() => import("./pages/Atlas").then((m) => ({ default: m.AtlasPage })));
@@ -22,7 +21,6 @@ const About = lazy(() => import("./pages/About").then((m) => ({ default: m.About
 const Learn = lazy(() => import("./pages/Learn").then((m) => ({ default: m.Learn })));
 const Me = lazy(() => import("./pages/Me").then((m) => ({ default: m.Me })));
 const Practice = lazy(() => import("./pages/Practice").then((m) => ({ default: m.Practice })));
-const Splash = lazy(() => import("./ui/Splash").then((m) => ({ default: m.Splash })));
 
 const NAV: { page: Route["page"]; label: string; icon: typeof Compass }[] = [
   { page: "today", label: "首页", icon: Compass },
@@ -98,7 +96,6 @@ function Shell({ privateAvailable }: { privateAvailable: boolean }) {
   const { route, word } = useLocation();
   const theme = useStore((s) => s.settings.theme);
   const [palette, setPalette] = useState(false);
-  const [splash, setSplash] = useState(shouldShowSplash);
   const focus = route.page === "learn";
 
   useEffect(() => {
@@ -174,7 +171,7 @@ function Shell({ privateAvailable }: { privateAvailable: boolean }) {
             </div>
           }
         >
-          {route.page === "today" && <Today paused={splash} />}
+          {route.page === "today" && <Today />}
           {route.page === "atlas" && <AtlasPage route={route} />}
           {route.page === "learn" && <Learn onOpenSearch={() => setPalette(true)} />}
           {route.page === "practice" && <Practice />}
@@ -187,7 +184,7 @@ function Shell({ privateAvailable }: { privateAvailable: boolean }) {
         <footer className="footer">
           <Logo compact />
           <p>
-            一词一画，点亮雅思 · 免费开源 ·{" "}
+            一词一画，漫游词海 · 免费开源 ·{" "}
             <a href={REPO_URL} target="_blank" rel="noreferrer">
               GitHub
             </a>{" "}
@@ -214,11 +211,6 @@ function Shell({ privateAvailable }: { privateAvailable: boolean }) {
         onPick={handlePalettePick}
         placeholder={focus ? "搜索英文或中文，选中直接跳转到该词学习…" : undefined}
       />
-      {splash && (
-        <Suspense fallback={null}>
-          <Splash onDone={() => setSplash(false)} />
-        </Suspense>
-      )}
       <Toasts />
       <AmbienceController />
     </div>

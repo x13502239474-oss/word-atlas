@@ -161,7 +161,6 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
           </Field>
           <Toggle label="自动播放美式发音" on={settings.autoplay} set={(v) => set({ autoplay: v })} />
           <Toggle label="界面音效" on={settings.sfx} set={(v) => set({ sfx: v })} />
-          <Toggle label="开屏动画（每天一次）" on={settings.splash} set={(v) => set({ splash: v })} />
           <Toggle
             label="学习页默认开启默写模式"
             on={settings.dictationMode}

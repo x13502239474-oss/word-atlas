@@ -18,7 +18,7 @@ import { toast } from "./Toast";
 import { openWord } from "../lib/router";
 import { InteractiveSentence } from "./WordLookup";
 
-const DEFAULT_TITLE = "词光 Word Atlas · 一词一画，点亮雅思";
+const DEFAULT_TITLE = "词屿 WordIsle · 分级插画背单词";
 
 export function Highlight({ text, word }: { text: string; word: string }) {
   const parts = splitHighlight(text, word);
@@ -79,8 +79,8 @@ export function EntryView({
   useEffect(() => {
     if (mode !== "detail" || typeof document === "undefined") return;
     document.title = firstZh
-      ? `${entry.w} (${firstZh}) · 词光 Word Atlas`
-      : `${entry.w} · 词光 Word Atlas`;
+      ? `${entry.w} (${firstZh}) · 词屿 WordIsle`
+      : `${entry.w} · 词屿 WordIsle`;
     return () => {
       document.title = DEFAULT_TITLE;
     };
@@ -193,7 +193,7 @@ export function EntryView({
           <p className="specimen">
             № {String(ref.order + 1).padStart(4, "0")}
             <i />
-            Word Atlas
+            WordIsle
           </p>
         )}
         <h2 className="headword" lang="en">
